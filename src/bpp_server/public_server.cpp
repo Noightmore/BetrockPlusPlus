@@ -56,7 +56,9 @@ void PublicServer::SelectGenerator() {
 		Logger::Error << "**** UNKNOWN GENERATOR \"" << generator << "\"! Use \"beta173\" or \"inf20100327\".\n";
 		exit(1);
 	}
-	Logger::Info << "Using overworld generator " << generator << "\n";
+	dimension.generateStructures = config.GetAsBoolean("generate-structures", false);
+	Logger::Info << "Using overworld generator " << generator
+	             << (dimension.generateStructures ? " with structures\n" : "\n");
 }
 
 PublicServer::~PublicServer() {
@@ -170,6 +172,7 @@ void PublicServer::LoadConfig() {
 		    //{"pvp", "true"},
 		    { "level-seed", std::to_string(std::mt19937_64(std::random_device()())()) },
 		    { "generator", "beta173" },
+		    { "generate-structures", "false" },
 		    { "spawn-animals", "true" },
 		    { "spawn-monsters", "true" },
 		    { "server-port", "25565" },

@@ -34,6 +34,16 @@ Set `generator` in `server.properties` to choose the Overworld terrain. Everythi
 
 The generator isn't stored in the world, so choose it before creating one and keep it set. Changing it later leaves visible borders between old and new chunks.
 
+### Structures
+Set `generate-structures=true` in `server.properties` to add the following to the overworld. It is off by default, and works with every `generator`.
+
+- **Brick pyramids**, as in early Infdev. There's one in every 1024x1024 block region.
+- **Abandoned camps**, with a tent, a bed, a furnace with some coal and a campfire that can be lit. The chest always has cooked porkchops and leather, a 15% chance of iron gear and a 5% chance of a diamond item.
+- **Fisherman's rests**, a hut with a dock and a boat, next to larger bodies of water. The chest always has two or three fishing rods, and the same chances of iron and diamond as a camp.
+- **Villages**, with houses, a farmer's house, a blacksmith, gravel paths and lamps. There's at most one in every 512x512 block region. The blacksmith's chest has a 2% chance of a diamond item.
+
+Only newly generated chunks are affected, so existing worlds keep what they already have.
+
 ## Bug Reporting
 
 If you encounter a bug, inaccuracy or other issue, please file an issue here on Github. Check if a similar issue has already been reported, and roughly follow the same sort of style we use. Provide as much info as you can!

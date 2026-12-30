@@ -251,6 +251,10 @@ void ChunkPipeline::ProcessResults() {
 		for (auto& te : r.wrapper->createdTileEntities)
 			world.tileEntityManager->InitializeTileEntity(te);
 
+		// Spawn pending entities
+		for (auto& entityTag : r.wrapper->createdEntities)
+			world.entityManager->CreateEntityFromNbt(entityTag);
+
 		// Apply any bleed writes
 		for (auto& bleed : r.wrapper->bleedWrites)
 			ApplyBleed(bleed.pos, int(bleed.type), bleed.meta);

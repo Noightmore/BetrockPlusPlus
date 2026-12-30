@@ -7,6 +7,7 @@
 #include "../generator.h"
 #include "../noise/noise_octaves_perlin.h"
 #include "../shared/cave_gen.h"
+#include "../structures/structure_gen.h"
 #include "biomes.h"
 #include "chunk.h"
 #include "constants.h"
@@ -17,6 +18,7 @@
 #include "world_wrapper.h"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 /**
  * @brief A faithful reimplementation of the Beta 1.7.3 Overworld Generator
@@ -60,9 +62,13 @@ private:
 	// Reused biome generator
 	BiomeGenerator biomeGen;
 
+	// Only set if structures are enabled
+	std::unique_ptr<StructureGenerator> structures;
+
 	void GenerateTerrainNoise(Int3 _cpos, Int3 _max);
 	void ReplaceBlocksForBiome(Chunk& _chunk);
 	Biome GetBiomeAt(Int2 _worldPos);
+	SurfaceHeights SampleSurfaceHeights(Int2 _cpos);
 	void GenerateTreeForBiome(WorldWrapper& _world, Java::Random& _rand, Int3 _pos, Biome _biome);
 
 protected:
@@ -72,6 +78,7 @@ protected:
 public:
 	OverworldGenerator(int64_t _seed);
 	~OverworldGenerator() = default;
+	void EnableStructures();
 	void GenerateChunk(Chunk& _chunk) override;
 	bool PopulateChunk(Chunk& _chunk, WorldWrapper& _world) override;
 };

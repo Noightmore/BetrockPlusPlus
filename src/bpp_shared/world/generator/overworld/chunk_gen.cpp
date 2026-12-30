@@ -39,6 +39,31 @@ OverworldGenerator::OverworldGenerator(int64_t _pSeed) : Generator(_pSeed) {
 	biomeGen = BiomeGenerator(seed);
 }
 
+// Generate Infdev pyramids, camps, fishing huts and villages, in addition to everything else
+void OverworldGenerator::EnableStructures() {
+	structures = std::make_unique<StructureGenerator>(seed, [this](Int2 _cpos) { return SampleSurfaceHeights(_cpos); });
+}
+
+// Generates just the terrain of any chunk, to find out where its surface is
+SurfaceHeights OverworldGenerator::SampleSurfaceHeights(Int2 _cpos) {
+	auto chunk = std::make_unique<Chunk>();
+	chunk->cpos = _cpos;
+	biomeGen.GenerateBiomeMap(biomeMap, temperature, humidity, weirdness,
+	                          Int2{ _cpos.x * CHUNK_WIDTH, _cpos.z * CHUNK_WIDTH });
+	GenerateTerrain(*chunk);
+
+	SurfaceHeights heights{};
+	for (int32_t x = 0; x < CHUNK_WIDTH; ++x) {
+		for (int32_t z = 0; z < CHUNK_WIDTH; ++z) {
+			int32_t y = CHUNK_HEIGHT - 1;
+			while (y > 0 && chunk->GetBlock({ uint8_t(x), uint8_t(y), uint8_t(z) }) != BLOCK_STONE)
+				--y;
+			heights[size_t(x * CHUNK_WIDTH + z)] = uint8_t(y);
+		}
+	}
+	return heights;
+}
+
 /**
  * @brief Generate a non-populated chunk
  *
@@ -69,6 +94,8 @@ void OverworldGenerator::GenerateChunk(Chunk& _chunk) {
 	GenerateTerrain(_chunk);
 	// Replace some of the stone with Biome-appropriate blocks
 	ReplaceBlocksForBiome(_chunk);
+	if (structures)
+		structures->GeneratePyramid(_chunk);
 	// Carve caves
 	caver.GenerateCavesForChunk(_chunk, seed);
 	// Generate heightmap
@@ -448,6 +475,12 @@ bool OverworldGenerator::PopulateChunk(Chunk& _chunk, WorldWrapper& _world) {
 	const int32_t blockX = _chunk.cpos.x * CHUNK_WIDTH;
 	const int32_t blockZ = _chunk.cpos.z * CHUNK_WIDTH;
 	Biome biome = biomeGen.GetBiomeAtPoint(Int2{ blockX + CHUNK_WIDTH, blockZ + CHUNK_WIDTH });
+	if (structures)
+		structures->Populate({ _chunk.cpos.x, _chunk.cpos.z }, _world);
+	// Trees and lakes would destroy structures
+	auto isReserved = [&](Int3 _pos, int32_t _margin) {
+		return structures && structures->IsReserved({ _pos.x, _pos.z }, _margin);
+	};
 	// Java RNG seeding sequence
 	rand.SetSeed(_world.GetSeed());
 	int64_t xSalt = rand.NextLong() / 2L * 2L + 1L;
@@ -468,7 +501,8 @@ bool OverworldGenerator::PopulateChunk(Chunk& _chunk, WorldWrapper& _world) {
 		coord.x = blockX + rand.NextInt(CHUNK_WIDTH) + 8;
 		coord.y = rand.NextInt(CHUNK_HEIGHT);
 		coord.z = blockZ + rand.NextInt(CHUNK_WIDTH) + 8;
-		FeatureGenerator::GenerateLake(BLOCK_WATER_STILL, _world, rand, coord);
+		if (!isReserved(coord, 8))
+			FeatureGenerator::GenerateLake(BLOCK_WATER_STILL, _world, rand, coord);
 	}
 
 	// Lava lakes
@@ -476,7 +510,7 @@ bool OverworldGenerator::PopulateChunk(Chunk& _chunk, WorldWrapper& _world) {
 		coord.x = blockX + rand.NextInt(CHUNK_WIDTH) + 8;
 		coord.y = rand.NextInt(rand.NextInt(120) + 8);
 		coord.z = blockZ + rand.NextInt(CHUNK_WIDTH) + 8;
-		if (coord.y < WATER_LEVEL || rand.NextInt(10) == 0)
+		if ((coord.y < WATER_LEVEL || rand.NextInt(10) == 0) && !isReserved(coord, 8))
 			FeatureGenerator::GenerateLake(BLOCK_LAVA_STILL, _world, rand, coord);
 	}
 
@@ -597,7 +631,8 @@ bool OverworldGenerator::PopulateChunk(Chunk& _chunk, WorldWrapper& _world) {
 		int32_t tz = blockZ + rand.NextInt(CHUNK_WIDTH) + 8;
 		uint8_t ty = _world.GetHeightValue({tx, tz});
 		coord = { tx, ty, tz };
-		GenerateTreeForBiome(_world, rand, coord, biome);
+		if (!isReserved(coord, 6))
+			GenerateTreeForBiome(_world, rand, coord, biome);
 	}
 
 	// Dandelion patches

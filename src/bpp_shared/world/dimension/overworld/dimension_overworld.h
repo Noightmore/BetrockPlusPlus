@@ -58,6 +58,7 @@ enum class OverworldGeneratorType : uint8_t {
 
 struct DimensionOverworld : DimensionBase {
 	OverworldGeneratorType generatorType = OverworldGeneratorType::Beta173;
+	bool generateStructures = false;
 
 	DimensionOverworld(int64_t _seed) : DimensionBase(_seed) {
 		this->biomeGetter = std::make_unique<BiomeGetterOverworld>(_seed);
@@ -65,9 +66,14 @@ struct DimensionOverworld : DimensionBase {
 	}
 
 	std::unique_ptr<Generator> GetNewGenerator() override {
+		std::unique_ptr<OverworldGenerator> generator;
 		if (generatorType == OverworldGeneratorType::Infdev20100327)
-			return std::make_unique<InfdevGenerator>(this->seed);
-		return std::make_unique<OverworldGenerator>(this->seed);
+			generator = std::make_unique<InfdevGenerator>(this->seed);
+		else
+			generator = std::make_unique<OverworldGenerator>(this->seed);
+		if (generateStructures)
+			generator->EnableStructures();
+		return generator;
 	}
 
 	void UpdateSeed(int64_t _seed) override {
