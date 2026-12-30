@@ -12,6 +12,7 @@
 #include "numeric_structs.h"
 #include "world/dimension/dimension.h"
 #include "world/generator/generator.h"
+#include "world/generator/infdev/chunk_gen.h"
 #include "world/generator/overworld/biome_gen.h"
 #include "world/generator/overworld/chunk_gen.h"
 #include <cstdint>
@@ -50,13 +51,22 @@ struct BiomeGetterOverworld : BiomeGetter {
 	}
 };
 
+enum class OverworldGeneratorType : uint8_t {
+	Beta173,
+	Infdev20100327
+};
+
 struct DimensionOverworld : DimensionBase {
+	OverworldGeneratorType generatorType = OverworldGeneratorType::Beta173;
+
 	DimensionOverworld(int64_t _seed) : DimensionBase(_seed) {
 		this->biomeGetter = std::make_unique<BiomeGetterOverworld>(_seed);
 		id = Dimension::Overworld;
 	}
 
 	std::unique_ptr<Generator> GetNewGenerator() override {
+		if (generatorType == OverworldGeneratorType::Infdev20100327)
+			return std::make_unique<InfdevGenerator>(this->seed);
 		return std::make_unique<OverworldGenerator>(this->seed);
 	}
 

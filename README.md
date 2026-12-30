@@ -23,6 +23,17 @@ This is another project that's part of/worked on by the OpenBeta Community. We h
 
 Grab the [latest build from the Releases tab](https://github.com/OpenBetaGroup/BetrockPlusPlus/releases/latest), choose the build that you need for your OS, then just run it wherever you need!
 
+### Infdev terrain
+
+Set `generator` in `server.properties` to choose the Overworld terrain. Everything else stays Beta 1.7.3.
+
+| Value         | Terrain                                                                          |
+| ------------- | -------------------------------------------------------------------------------- |
+| `beta173`     | Beta 1.7.3 (default)                                                             |
+| `inf20100327` | Infdev 20100327 terrain shape, with Beta 1.7.3 surface blocks, caves, ores, etc. |
+
+The generator isn't stored in the world, so choose it before creating one and keep it set. Changing it later leaves visible borders between old and new chunks.
+
 ## Bug Reporting
 
 If you encounter a bug, inaccuracy or other issue, please file an issue here on Github. Check if a similar issue has already been reported, and roughly follow the same sort of style we use. Provide as much info as you can!

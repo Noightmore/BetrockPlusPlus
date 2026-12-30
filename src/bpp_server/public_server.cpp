@@ -17,6 +17,7 @@
 #include "networking/network_stream.h"
 #include "server_socket.h"
 #include "username.h"
+#include "world/dimension/overworld/dimension_overworld.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -38,8 +39,24 @@ PublicServer::PublicServer() : config("server.properties"), gamerulesConfig("gam
 		exit(1);
 	}
 	Logger::Info << "Server initialized on port " << serverPort << "\n";
+	SelectGenerator();
 	InitializeGame(config.GetAsString("level-name", "world"), config.GetAsString("level-seed", "0"),
 	               config.GetAsNumber("view-distance", BPP_DEFAULT_VIEW_DISTANCE));
+}
+
+void PublicServer::SelectGenerator() {
+	const std::string generator = config.GetAsString("generator", "beta173");
+	auto& dimension = static_cast<DimensionOverworld&>(*GetWorldForDimension(Dimension::Overworld)->dimension);
+	if (generator == "beta173") {
+		dimension.generatorType = OverworldGeneratorType::Beta173;
+	} else if (generator == "inf20100327") {
+		dimension.generatorType = OverworldGeneratorType::Infdev20100327;
+	} else {
+		// Falling back would permanently write the wrong terrain into the world
+		Logger::Error << "**** UNKNOWN GENERATOR \"" << generator << "\"! Use \"beta173\" or \"inf20100327\".\n";
+		exit(1);
+	}
+	Logger::Info << "Using overworld generator " << generator << "\n";
 }
 
 PublicServer::~PublicServer() {
@@ -152,6 +169,7 @@ void PublicServer::LoadConfig() {
 		    //{"motd", "A Betrock++ Server"},
 		    //{"pvp", "true"},
 		    { "level-seed", std::to_string(std::mt19937_64(std::random_device()())()) },
+		    { "generator", "beta173" },
 		    { "spawn-animals", "true" },
 		    { "spawn-monsters", "true" },
 		    { "server-port", "25565" },

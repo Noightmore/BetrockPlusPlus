@@ -179,15 +179,11 @@ void OverworldGenerator::ReplaceBlocksForBiome(Chunk& _chunk) {
 }
 
 /**
- * @brief Generate the Terrain, minus any caves, as just stone
+ * @brief Fill everything below sea level with water, and freeze the surface in cold areas
  *
- * @param chunkPos The x,z coordinate of the chunk
- * @param c The chunk that should get its terrain generated
+ * @param _chunk The chunk that should get filled
  */
-void OverworldGenerator::GenerateTerrain(Chunk& _chunk) {
-	// Generate 4x16x4 low resolution noise map
-	GenerateTerrainNoise(Int3{ _chunk.cpos.x * 4, 0, _chunk.cpos.z * 4 }, MAX);
-
+void OverworldGenerator::FillWater(Chunk& _chunk) {
 	// Fill subchunks with water
 	_chunk.FillSlices(0, WATER_LEVEL - 1, BLOCK_WATER_STILL);
 
@@ -198,6 +194,19 @@ void OverworldGenerator::GenerateTerrain(Chunk& _chunk) {
 				_chunk.SetBlockRaw(UInt8_3{ x, WATER_LEVEL - 1, z }, BLOCK_ICE);
 		}
 	}
+}
+
+/**
+ * @brief Generate the Terrain, minus any caves, as just stone
+ *
+ * @param chunkPos The x,z coordinate of the chunk
+ * @param c The chunk that should get its terrain generated
+ */
+void OverworldGenerator::GenerateTerrain(Chunk& _chunk) {
+	// Generate 4x16x4 low resolution noise map
+	GenerateTerrainNoise(Int3{ _chunk.cpos.x * 4, 0, _chunk.cpos.z * 4 }, MAX);
+
+	FillWater(_chunk);
 
 	// Terrain noise is interpolated and only sampled every 4 blocks
 	for (int32_t sampleX = 0; sampleX < 4; ++sampleX) {

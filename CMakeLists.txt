@@ -334,6 +334,9 @@ set(SHARED_SOURCES
     src/bpp_shared/world/generator/shared/features/feature_ore.cpp
     src/bpp_shared/world/generator/shared/features/feature_plants.cpp
 
+    # Infdev generator
+    src/bpp_shared/world/generator/infdev/chunk_gen.cpp
+
     # Nether generator
     src/bpp_shared/world/generator/nether/chunk_gen.cpp
 

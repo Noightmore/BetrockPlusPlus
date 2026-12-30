@@ -60,11 +60,14 @@ private:
 	// Reused biome generator
 	BiomeGenerator biomeGen;
 
-	void GenerateTerrain(Chunk& _chunk);
 	void GenerateTerrainNoise(Int3 _cpos, Int3 _max);
 	void ReplaceBlocksForBiome(Chunk& _chunk);
 	Biome GetBiomeAt(Int2 _worldPos);
 	void GenerateTreeForBiome(WorldWrapper& _world, Java::Random& _rand, Int3 _pos, Biome _biome);
+
+protected:
+	void FillWater(Chunk& _chunk);
+	virtual void GenerateTerrain(Chunk& _chunk);
 
 public:
 	OverworldGenerator(int64_t _seed);

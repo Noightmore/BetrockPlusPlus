@@ -23,6 +23,8 @@ public:
 
 	// func_647_a
 	double GenerateOctaves(Vec2 _offset);
+	// Used by Infdev
+	double GenerateOctaves(Vec3 _offset);
 	// generateNoiseOctaves
 	void GenerateOctaves(std::span<double> _noiseField, Vec3 _coordinate, Int32_3 _size, Vec3 _pScale);
 	// func_4103_a
@@ -46,6 +48,16 @@ inline NoiseOctavesPerlin::NoiseOctavesPerlin(Java::Random& _rand, int32_t _poct
 }
 
 inline double NoiseOctavesPerlin::GenerateOctaves(Vec2 _offset) {
+	double value = 0.0;
+	double scale = 1.0;
+	for (size_t i = 0; i < size_t(octaves); ++i) {
+		value += generatorCollection[i].GenerateNoise(_offset * scale) / scale;
+		scale /= 2.0;
+	}
+	return value;
+}
+
+inline double NoiseOctavesPerlin::GenerateOctaves(Vec3 _offset) {
 	double value = 0.0;
 	double scale = 1.0;
 	for (size_t i = 0; i < size_t(octaves); ++i) {
