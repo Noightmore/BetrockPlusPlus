@@ -13,6 +13,8 @@
 
 void TileEntityChest::Deserialize(const Tag& _tag) {
 	LoadSlots(_tag, this->inventory.slots);
+	// Structure chests from older versions can have stacks of food in them
+	this->inventory.SplitOversizedStacks();
 }
 
 void TileEntityChest::Tick(WorldManager& /*_world*/) {

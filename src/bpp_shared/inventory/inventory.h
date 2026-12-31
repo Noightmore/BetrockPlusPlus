@@ -83,6 +83,30 @@ struct Inventory {
 		OnInventoryChanged();
 	}
 
+	// Splits stacks that are bigger than the item allows into empty slots. Clients refuse to move
+	// such stacks as a whole, which desyncs them from us and makes the items impossible to take.
+	// Whatever doesn't fit stays where it is, so nothing is ever lost.
+	// Start slot and end slot are inclusive
+	void SplitOversizedStacks(int _startSlot = 0, int _endSlot = -1) {
+		const int end = _endSlot == -1 ? GetSizeInventory() - 1 : _endSlot;
+		int freeSlot = _startSlot;
+		for (int i = _startSlot; i <= end; i++) {
+			auto& stack = slots[size_t(i)];
+			if (stack.id == Items::Id::INVALID)
+				continue;
+			const ItemAmount maxStack = Items::GetMaxStack(stack.id);
+			while (stack.count > maxStack) {
+				while (freeSlot <= end && slots[size_t(freeSlot)].id != Items::Id::INVALID)
+					freeSlot++;
+				if (freeSlot > end)
+					return;
+				slots[size_t(freeSlot)] = ItemStack{ stack.id, maxStack, stack.data };
+				stack.count = static_cast<ItemAmount>(stack.count - maxStack);
+				isModified = true;
+			}
+		}
+	}
+
 	// Returns number of items that were deleted
 	size_t Clear() {
 		size_t count = 0;
