@@ -171,6 +171,15 @@ void RegionManager::SetPresence(const Int32_2 _cpos, bool _present) {
 	presenceLru.splice(presenceLru.begin(), presenceLru, it->second.lru); // touched
 }
 
+void RegionManager::ForgetRegionPresence(const Int32_2 _rpos) {
+	std::lock_guard lk(presenceMutex);
+	auto it = presence.find(_rpos);
+	if (it == presence.end())
+		return;
+	presenceLru.erase(it->second.lru);
+	presence.erase(it);
+}
+
 ChunkPresence RegionManager::QueryChunk(const Int32_2 _cpos) {
 	// Saved but not on disk yet
 	if (FindQueuedSave(_cpos) || SaveInFlight(_cpos))
@@ -317,6 +326,11 @@ void RegionManager::LoadChunk(const Int32_2 _cpos) {
 
 	Int32_2 rpos{ _cpos.x >> 5, _cpos.z >> 5 };
 	if (!RegionExists(rpos)) {
+		// Someone removed the file while we were running. Forget what was in it,
+		// or we'd keep trying to load these chunks forever
+		Logger::Warning << "Region file " << RegionPositionToFileName(rpos)
+		                << " disappeared while the server was running! Its chunks will be regenerated\n";
+		ForgetRegionPresence(rpos);
 		MarkLoadFailed(_cpos);
 		return;
 	}
@@ -333,6 +347,14 @@ void RegionManager::LoadChunk(const Int32_2 _cpos) {
 		try {
 			Region::ReadStatus status = Region::ReadStatus::Error;
 			auto chunk = region->GetChunk(_cpos, status);
+			if (status == Region::ReadStatus::NotSaved) {
+				// The file was removed or replaced while we were running. It has nothing for
+				// this chunk, so generating it again can't overwrite anything
+				Logger::Warning << "Chunk " << _cpos << " is gone from its region file; it will be regenerated\n";
+				SetPresence(_cpos, false);
+				MarkLoadFailed(_cpos);
+				return;
+			}
 			if (status == Region::ReadStatus::Missing) {
 				if (regenChunk) {
 					// Drop the bad header entry so the slot reads as "no chunk here"

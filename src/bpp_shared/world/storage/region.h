@@ -54,7 +54,8 @@ public:
 
 	enum class ReadStatus {
 		Ok,
-		Missing,
+		Missing,  // There's data, but it belongs to a different chunk
+		NotSaved, // The file has no data for this chunk at all
 		Error
 	};
 

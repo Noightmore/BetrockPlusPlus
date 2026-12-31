@@ -212,7 +212,7 @@ std::shared_ptr<Chunk> Region::GetChunk(Int32_2 _cpos, ReadStatus& _status) {
 	int index = local.x + local.z * 32;
 
 	if (!ChunkExists(local)) {
-		_status = ReadStatus::Missing;
+		_status = ReadStatus::NotSaved;
 		return nullptr;
 	}
 
