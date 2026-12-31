@@ -368,6 +368,10 @@ void Server::PrepareSpawnChunks() {
 			// Force gen these chunks AS FAST AS POSSIBLE
 			_world.chunkPipeline->RunBlockingPass();
 
+			// These chunks will never finish loading, and we're about to shut down
+			if (_world.regionManager && _world.regionManager->HasFatalIo())
+				return;
+
 			for (int dx = -spawnChunkDistance; dx <= spawnChunkDistance; dx++) {
 				for (int dz = -spawnChunkDistance; dz <= spawnChunkDistance; dz++) {
 					Int32_2 p{ (_world.spawnPoint.x >> 4) + dx, (_world.spawnPoint.z >> 4) + dz };

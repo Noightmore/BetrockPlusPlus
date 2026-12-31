@@ -122,6 +122,7 @@ private:
 	std::optional<SnapshotContainer> FindQueuedSave(const Int32_2 _cpos);
 	bool SaveInFlight(const Int32_2 _cpos);
 	void SetPresence(const Int32_2 _cpos, bool _present);
+	void ForgetRegionPresence(const Int32_2 _rpos);
 	bool CreateRegionOnCache(const Int2 _rpos);
 	void MarkLoadFailed(const Int32_2 _cpos);
 

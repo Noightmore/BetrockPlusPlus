@@ -82,6 +82,7 @@ private:
 
 	// Config file stuff
 	void LoadConfig();
+	void SelectGenerator();
 	void LoadGamerules();
 
 	bool whitelistLoaded = false;

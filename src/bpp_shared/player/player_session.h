@@ -133,6 +133,8 @@ struct PlayerSession {
 				inventory.slots[size_t(networkSlot)] = ItemStack{ item.Get("id").GetShort(), item.Get("Count").GetByte(),
 					                                              item.Get("Damage").GetShort() };
 			}
+			// Main inventory and hotbar only, armor and crafting slots have their own rules
+			inventory.SplitOversizedStacks(9, 44);
 		}
 
 		this->position = entity->position;
