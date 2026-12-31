@@ -43,6 +43,8 @@ Set `generate-structures=true` in `server.properties` to add the following to th
 - **Mineshafts**, a hole with a ladder and torches that goes down 50 blocks, or until it reaches bedrock. The chest next to it always has torches, a 90% chance each of a wooden and a stone pickaxe, 30% of an iron one and 5% of a diamond one. These are rare, but 30% of villages have one too.
 - **Villages**, with gravel paths, lamps and a random mix of houses, farmer's houses and blacksmiths. There's at most one in every 512x512 block region. The blacksmith's chest has a 2% chance of a diamond item.
 
+Camps and fisherman's rests are always at least 256 blocks away from any village.
+
 Only newly generated chunks are affected, so existing worlds keep what they already have.
 
 ## Bug Reporting

@@ -28,8 +28,13 @@ constexpr int32_t VILLAGE_REGION_SIZE = 32; // In chunks
 constexpr int32_t VILLAGE_ATTEMPTS = 48;
 constexpr int32_t VILLAGE_MAX_SLOPE = 7;
 constexpr size_t VILLAGE_MIN_PLOTS = 8;
+constexpr int32_t VILLAGE_DISTANCE = 256; // How far camps and fishing huts have to stay away, in blocks
 
-constexpr int32_t CAMP_RARITY = 70; // One in this many chunks
+// At most one camp per region. The margin keeps those of neighboring regions apart
+constexpr int32_t CAMP_REGION_SIZE = 12; // In chunks
+constexpr int32_t CAMP_REGION_MARGIN = 5;
+constexpr int32_t CAMP_ATTEMPTS = 12;
+constexpr int32_t CAMP_OFFSET = 3; // Within the chunk, in blocks
 constexpr int32_t CAMP_MAX_SLOPE = 4;
 
 constexpr int32_t MINESHAFT_RARITY = 300; // One in this many chunks
@@ -40,7 +45,7 @@ constexpr int32_t VILLAGE_MINESHAFT_CHANCE = 30; // In percent
 // At most one fisherman's rest per region. The margin keeps those of neighboring regions apart
 constexpr int32_t FISHERY_REGION_SIZE = 16; // In chunks
 constexpr int32_t FISHERY_REGION_MARGIN = 6;
-constexpr int32_t FISHERY_ATTEMPTS = 16;
+constexpr int32_t FISHERY_ATTEMPTS = 64; // Most of these are too close to a village
 
 constexpr int32_t HUT_WIDTH = 7;
 constexpr int32_t HUT_DEPTH = 5;
@@ -676,6 +681,31 @@ const Village* StructureGenerator::FindVillage(Int2 _cpos) {
 	return &village;
 }
 
+// Whether there are less than VILLAGE_DISTANCE blocks between a chunk and any village
+bool StructureGenerator::IsNearVillage(Int2 _cpos) {
+	// Blocks between a chunk and a square area of chunks
+	const auto isClose = [&](Int2 _origin, int32_t _size) {
+		const auto getGap = [&](int32_t _chunk, int32_t _start) {
+			return std::max({ 0, _start - _chunk - 1, _chunk - _start - _size }) * CHUNK_WIDTH;
+		};
+		const int32_t x = getGap(_cpos.x, _origin.x);
+		const int32_t z = getGap(_cpos.z, _origin.z);
+		return x * x + z * z < VILLAGE_DISTANCE * VILLAGE_DISTANCE;
+	};
+	const Int2 region{ FloorDiv(_cpos.x, VILLAGE_REGION_SIZE), FloorDiv(_cpos.z, VILLAGE_REGION_SIZE) };
+	for (int32_t x = region.x - 1; x <= region.x + 1; ++x) {
+		for (int32_t z = region.z - 1; z <= region.z + 1; ++z) {
+			// Planning a village is slow, so skip regions that are too far away anyway
+			if (!isClose({ x * VILLAGE_REGION_SIZE, z * VILLAGE_REGION_SIZE }, VILLAGE_REGION_SIZE))
+				continue;
+			const Village& village = GetVillage({ x, z });
+			if (village.exists && isClose(village.origin, Village::SIZE))
+				return true;
+		}
+	}
+	return false;
+}
+
 void StructureGenerator::PopulateVillage(const Village& _village, Int2 _cpos, WorldWrapper& _world) {
 	constexpr int32_t ROAD_WIDTH = 2;
 	constexpr int32_t ROAD_CLEARANCE = 3;
@@ -777,14 +807,47 @@ void StructureGenerator::PopulateVillage(const Village& _village, Int2 _cpos, Wo
 
 // ---- Camps ----
 
+// Whether the ground is dry and flat enough, and no village is close
+bool StructureGenerator::IsCampSite(Int2 _cpos) {
+	const Int2 center{ _cpos.x * CHUNK_WIDTH + CHUNK_WIDTH / 2, _cpos.z * CHUNK_WIDTH + CHUNK_WIDTH / 2 };
+	if (IsNearPyramid(center, CHUNK_WIDTH) || IsNearVillage(_cpos))
+		return false;
+	const SurfaceHeights heights = sampleHeights(_cpos);
+	const int32_t width = int32_t(CAMP.layers[0][0].size());
+	const int32_t depth = int32_t(CAMP.layers[0].size());
+	int32_t lowest = CHUNK_HEIGHT;
+	int32_t highest = 0;
+	for (int32_t x = CAMP_OFFSET; x < CAMP_OFFSET + width; ++x) {
+		for (int32_t z = CAMP_OFFSET; z < CAMP_OFFSET + depth; ++z) {
+			const int32_t height = heights[size_t(x * CHUNK_WIDTH + z)];
+			lowest = std::min(lowest, height);
+			highest = std::max(highest, height);
+		}
+	}
+	return lowest >= WATER_LEVEL - 1 && highest - lowest <= CAMP_MAX_SLOPE;
+}
+
 bool StructureGenerator::HasCamp(Int2 _cpos) {
-	return GetRandom(_cpos, SALT_CAMP).NextInt(CAMP_RARITY) == 0 && !FindVillage(_cpos);
+	const Int2 region{ FloorDiv(_cpos.x, CAMP_REGION_SIZE), FloorDiv(_cpos.z, CAMP_REGION_SIZE) };
+	const auto [it, isNew] = camps.try_emplace(region);
+	std::optional<Int2>& camp = it->second;
+	if (isNew) {
+		Java::Random random = GetRandom(region, SALT_CAMP);
+		constexpr int32_t RANGE = CAMP_REGION_SIZE - CAMP_REGION_MARGIN;
+		for (int32_t attempt = 0; attempt < CAMP_ATTEMPTS && !camp; ++attempt) {
+			const int32_t x = region.x * CAMP_REGION_SIZE + random.NextInt(RANGE);
+			const int32_t z = region.z * CAMP_REGION_SIZE + random.NextInt(RANGE);
+			if (IsCampSite({ x, z }))
+				camp = Int2{ x, z };
+		}
+	}
+	return camp && camp->x == _cpos.x && camp->z == _cpos.z;
 }
 
 void StructureGenerator::PopulateCamp(Int2 _cpos, WorldWrapper& _world) {
-	constexpr int32_t OFFSET = 3;
-	const Int2 origin{ _cpos.x * CHUNK_WIDTH + OFFSET, _cpos.z * CHUNK_WIDTH + OFFSET };
-	const std::optional<int32_t> floorY = FindFloor(_world, CAMP, origin, CAMP_MAX_SLOPE);
+	const Int2 origin{ _cpos.x * CHUNK_WIDTH + CAMP_OFFSET, _cpos.z * CHUNK_WIDTH + CAMP_OFFSET };
+	// The slope was already checked by IsCampSite. If a cave opened up since then, it gets filled
+	const std::optional<int32_t> floorY = FindFloor(_world, CAMP, origin, CHUNK_HEIGHT);
 	if (!floorY)
 		return;
 	Java::Random random = GetRandom(_cpos, SALT_PLOT);
@@ -829,7 +892,8 @@ bool StructureGenerator::IsNearMineshaft(Int2 _pos, int32_t _margin) {
 // Looks for a coast with enough open water to the south of it. Returns the position of the hut, relative to the chunk
 std::optional<Int2> StructureGenerator::FindFisherySite(Int2 _cpos) {
 	const Int2 center{ _cpos.x * CHUNK_WIDTH + CHUNK_WIDTH / 2, _cpos.z * CHUNK_WIDTH + CHUNK_WIDTH / 2 };
-	if (IsNearPyramid(center, CHUNK_WIDTH * 2) || FindVillage(_cpos) || FindVillage({ _cpos.x, _cpos.z + 1 }))
+	// The dock can reach into the next chunk
+	if (IsNearPyramid(center, CHUNK_WIDTH * 2) || IsNearVillage(_cpos) || IsNearVillage({ _cpos.x, _cpos.z + 1 }))
 		return std::nullopt;
 
 	const auto isWet = [](uint8_t _height) {

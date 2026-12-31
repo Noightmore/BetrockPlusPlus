@@ -81,13 +81,16 @@ private:
 	int64_t seed;
 	HeightSampler sampleHeights;
 	std::unordered_map<Int2, Village> villages;
+	std::unordered_map<Int2, std::optional<Int2>> camps;
 	std::unordered_map<Int2, std::optional<Fishery>> fisheries;
 
 	Java::Random GetRandom(Int2 _pos, int64_t _salt) const;
 	bool IsNearPyramid(Int2 _pos, int32_t _distance) const;
+	bool IsNearVillage(Int2 _cpos);
 	bool PlanVillage(Village& _village, Java::Random& _rand);
 	const Village* FindVillage(Int2 _cpos);
 	void PopulateVillage(const Village& _village, Int2 _cpos, WorldWrapper& _world);
+	bool IsCampSite(Int2 _cpos);
 	std::optional<Int2> FindFisherySite(Int2 _cpos);
 	void PopulateFishery(Int2 _cpos, Int2 _hut, WorldWrapper& _world);
 	void PopulateMineshaft(Int2 _cpos, WorldWrapper& _world);
