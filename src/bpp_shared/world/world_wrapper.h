@@ -44,8 +44,6 @@ public:
 	ChunkPtrRegion chunkRegion;
 	Int2 centerChunkPos;
 	std::vector<std::shared_ptr<TileEntity>> createdTileEntities;
-	// Get spawned on the main thread, once the job is done
-	std::vector<Tag> createdEntities;
 	std::vector<BleedWrite> bleedWrites;
 	std::unordered_set<Int3> bleedTicks;
 

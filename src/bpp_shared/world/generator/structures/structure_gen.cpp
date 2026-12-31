@@ -9,14 +9,13 @@
 #include "blocks.h"
 #include "enums/items.h"
 #include "inventory/item_stack.h"
-#include "nbt/nbt_tag.h"
+#include "items/item_properties.h"
 #include "tile_entities/tile_entity_chest.h"
 #include "tile_entities/tile_entity_furnace.h"
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -33,7 +32,15 @@ constexpr size_t VILLAGE_MIN_PLOTS = 8;
 constexpr int32_t CAMP_RARITY = 70; // One in this many chunks
 constexpr int32_t CAMP_MAX_SLOPE = 4;
 
-constexpr int32_t FISHERY_RARITY = 6; // One in this many chunks, but only few of those are at a suitable coast
+constexpr int32_t MINESHAFT_RARITY = 300; // One in this many chunks
+constexpr int32_t MINESHAFT_MAX_SLOPE = 4;
+constexpr int32_t MINESHAFT_MAX_DEPTH = 50;
+constexpr int32_t VILLAGE_MINESHAFT_CHANCE = 30; // In percent
+
+// At most one fisherman's rest per region. The margin keeps those of neighboring regions apart
+constexpr int32_t FISHERY_REGION_SIZE = 16; // In chunks
+constexpr int32_t FISHERY_REGION_MARGIN = 6;
+constexpr int32_t FISHERY_ATTEMPTS = 16;
 
 constexpr int32_t HUT_WIDTH = 7;
 constexpr int32_t HUT_DEPTH = 5;
@@ -44,6 +51,7 @@ constexpr int64_t SALT_VILLAGE = 20100618;
 constexpr int64_t SALT_PLOT = 20100624;
 constexpr int64_t SALT_CAMP = 20100629;
 constexpr int64_t SALT_FISHERY = 20110114;
+constexpr int64_t SALT_MINESHAFT = 20110208;
 
 constexpr uint8_t WOOL_BLACK = 15;
 constexpr uint8_t SLAB_COBBLESTONE = 3;
@@ -52,6 +60,7 @@ constexpr uint8_t TORCH_ON_FLOOR = 5;
 enum class LootType : uint8_t {
 	Camp,
 	Fishing,
+	Mineshaft,
 	Farm,
 	Blacksmith
 };
@@ -61,7 +70,8 @@ enum class LootType : uint8_t {
 using Layer = std::vector<std::string_view>;
 struct Blueprint {
 	std::vector<Layer> layers;
-	int32_t doorX;
+	int32_t doorX; // Where a path has to lead to, or -1
+	bool hasDoorTorches = true;
 };
 
 const Blueprint CABIN{ {
@@ -115,8 +125,8 @@ const Blueprint BLACKSMITH{
 const Blueprint CAMP{ {
 	                      { "PPPPPPP  ", "PPPPPPP  ", "PPPPPPP  ", "PPPPPPP  ", "PPPPPPP  ", " ggggg   ", " ggggg   ",
 	                        " ggRgg   ", " ggggg   ", " ggggg   " },
-	                      { "MMMMMMM.F", "MTSH.bM.F", "M....BM..", "M.....M.F", "MM...MM..", "........F", "...s.....",
-	                        ".s...s..F", ".........", "........F" },
+	                      { "MMMMMMM.F", "MTSH.bM.F", "M....BM..", "M.....M.F", "MM...MM..", "...s....F", ".........",
+	                        ".s...s..F", ".........", "...s....F" },
 	                      { "MMMMMMM", "M...3.M", "M.....M", "M.....M", "MM...MM" },
 	                      { " MMMMM ", " Mx..M ", " M...M ", " M..xM ", " M...M " },
 	                      { "  MMM  ", "  MMM  ", "  MMM  ", "  MMM  ", "  MMM  " },
@@ -133,10 +143,27 @@ const Blueprint FISHING_HUT{ {
 	                         },
 	                         -1 };
 
+// The roof above a mineshaft. The hole is in the middle, and gets dug afterwards
+const Blueprint PITHEAD{ {
+	                         { "CCCCCC", "CCCCCC", "CCCCCC", "CCCCCC", "CCCCCC", "CCCCCC" },
+	                         { "L....L", "F....F", "F....F", "F....F", "FH..TF", "LFFFFL" },
+	                         { "L1..2L", "......", "......", "......", "......", "L....L" },
+	                         { "LPPPPL", "P....P", "P....P", "P....P", "P....P", "LPPPPL" },
+	                         { "^^^^^^", "PPPPPP", "PPPPPP", "PPPPPP", "PPPPPP", "vvvvvv" },
+	                     },
+	                     2,
+	                     false };
+
 struct LootEntry {
 	ItemId id;
 	int8_t maxCount;
 	int8_t minCount = 1;
+};
+
+// An item that only some chests have
+struct LootChance {
+	ItemId id;
+	int32_t chance; // In percent
 };
 
 struct LootTable {
@@ -144,6 +171,7 @@ struct LootTable {
 	std::span<const LootEntry> random;     // 3 to 6 of these
 	int32_t ironChance = 0;                // Percentage of chests with a piece of iron gear
 	int32_t diamondChance = 0;             // Percentage of chests with something made out of diamond
+	std::span<const LootChance> chances = {};
 };
 
 const LootTable& GetLootTable(LootType _type) {
@@ -151,20 +179,33 @@ const LootTable& GetLootTable(LootType _type) {
 		{ Items::Id::PORKCHOP_COOKED, 3 },
 		{ Items::Id::LEATHER, 3 },
 	};
+	static constexpr LootChance CAMP_CHANCES[] = {
+		{ Items::Id::FLINT_AND_STEEL, 90 },
+	};
 	static constexpr LootEntry CAMP_RANDOM[] = {
 		{ Items::Id::BREAD, 2 },         { Items::Id::APPLE, 1 },         { Items::Id::COAL, 4 },
 		{ Items::Id::STICK, 6 },         { Items::Id::STRING, 4 },        { Items::Id::ARROW, 8 },
 		{ Items::Id::BONE, 3 },          { Items::Id::PICKAXE_STONE, 1 }, { Items::Id::SWORD_STONE, 1 },
 		{ Items::Id::IRON, 2 },          { Items::Id::FISHING_ROD, 1 },   { Items::Id::HELMET_LEATHER, 1 },
-		{ Items::Id::BOOTS_LEATHER, 1 }, { Items::Id::MAP, 1 },
+		{ Items::Id::BOOTS_LEATHER, 1 },
 	};
 	static constexpr LootEntry FISHING_GUARANTEED[] = {
 		{ Items::Id::FISHING_ROD, 3, 2 },
+		{ Items::Id::BOAT, 1 },
 	};
 	static constexpr LootEntry FISHING_RANDOM[] = {
-		{ Items::Id::FISH, 5 },   { Items::Id::FISH_COOKED, 3 }, { Items::Id::STRING, 6 },
+		{ Items::Id::FISH, 3 },   { Items::Id::FISH_COOKED, 3 }, { Items::Id::STRING, 6 },
 		{ Items::Id::STICK, 6 },  { Items::Id::BREAD, 2 },       { Items::Id::COAL, 4 },
 		{ Items::Id::BUCKET, 1 }, { Items::Id::BOWL, 2 },        { Items::Id::BOOTS_LEATHER, 1 },
+	};
+	static constexpr LootEntry MINESHAFT_GUARANTEED[] = {
+		{ ItemId(BLOCK_TORCH), 16, 4 },
+	};
+	static constexpr LootChance MINESHAFT_CHANCES[] = {
+		{ Items::Id::PICKAXE_WOOD, 90 },
+		{ Items::Id::PICKAXE_STONE, 90 },
+		{ Items::Id::PICKAXE_IRON, 30 },
+		{ Items::Id::PICKAXE_DIAMOND, 5 },
 	};
 	static constexpr LootEntry FARM_RANDOM[] = {
 		{ Items::Id::SEEDS_WHEAT, 8 }, { Items::Id::WHEAT, 6 },  { Items::Id::BREAD, 3 },
@@ -184,13 +225,16 @@ const LootTable& GetLootTable(LootType _type) {
 		{ Items::Id::BUCKET, 1 },
 		{ Items::Id::FLINT_AND_STEEL, 1 },
 	};
-	static constexpr LootTable CAMP_LOOT{ CAMP_GUARANTEED, CAMP_RANDOM, 15, 5 };
+	static constexpr LootTable CAMP_LOOT{ CAMP_GUARANTEED, CAMP_RANDOM, 15, 5, CAMP_CHANCES };
 	static constexpr LootTable FISHING_LOOT{ FISHING_GUARANTEED, FISHING_RANDOM, 15, 5 };
+	static constexpr LootTable MINESHAFT_LOOT{ MINESHAFT_GUARANTEED, {}, 0, 0, MINESHAFT_CHANCES };
 	static constexpr LootTable FARM_LOOT{ {}, FARM_RANDOM };
 	static constexpr LootTable BLACKSMITH_LOOT{ {}, BLACKSMITH_RANDOM, 0, 2 };
 	switch (_type) {
 	case LootType::Fishing:
 		return FISHING_LOOT;
+	case LootType::Mineshaft:
+		return MINESHAFT_LOOT;
 	case LootType::Farm:
 		return FARM_LOOT;
 	case LootType::Blacksmith:
@@ -223,13 +267,10 @@ void FillChest(TileEntityChest& _chest, LootType _type, Java::Random& _rand) {
 	};
 	auto addEntry = [&](const LootEntry& _entry) {
 		const int32_t count = _entry.minCount + _rand.NextInt(_entry.maxCount - _entry.minCount + 1);
-		// Rods don't stack
-		if (_entry.id == Items::Id::FISHING_ROD) {
-			for (int32_t i = 0; i < count; ++i)
-				addStack(_entry.id, 1);
-			return;
-		}
-		addStack(_entry.id, count);
+		// Food, tools and boats don't stack in Beta
+		const int32_t maxStack = Items::GetMaxStack(_entry.id);
+		for (int32_t left = count; left > 0; left -= maxStack)
+			addStack(_entry.id, std::min(left, maxStack));
 	};
 	auto addGear = [&](std::span<const ItemId> _gear, int32_t _chance) {
 		if (_rand.NextInt(100) < _chance)
@@ -239,11 +280,13 @@ void FillChest(TileEntityChest& _chest, LootType _type, Java::Random& _rand) {
 	const LootTable& loot = GetLootTable(_type);
 	for (const LootEntry& entry : loot.guaranteed)
 		addEntry(entry);
-	const int32_t stacks = 3 + _rand.NextInt(4);
+	const int32_t stacks = loot.random.empty() ? 0 : 3 + _rand.NextInt(4);
 	for (int32_t i = 0; i < stacks; ++i)
 		addEntry(loot.random[size_t(_rand.NextInt(int32_t(loot.random.size())))]);
 	addGear(IRON_GEAR, loot.ironChance);
 	addGear(DIAMOND_GEAR, loot.diamondChance);
+	for (const LootChance& entry : loot.chances)
+		addGear({ &entry.id, 1 }, entry.chance);
 }
 
 void PlaceSymbol(WorldWrapper& _world, Int3 _pos, char _symbol, LootType _loot, Java::Random& _rand) {
@@ -282,6 +325,10 @@ void PlaceSymbol(WorldWrapper& _world, Int3 _pos, char _symbol, LootType _loot, 
 		return _world.SetBlock(_pos, BLOCK_STAIRS_WOOD, 2);
 	case 'v': // Stairs going up towards the north
 		return _world.SetBlock(_pos, BLOCK_STAIRS_WOOD, 3);
+	case '1': // Torch to the east of a post
+		return _world.SetBlock(_pos, BLOCK_TORCH, 1);
+	case '2': // Torch to the west of a post
+		return _world.SetBlock(_pos, BLOCK_TORCH, 2);
 	case '3': // Torch on the inside of a north wall
 		return _world.SetBlock(_pos, BLOCK_TORCH, 3);
 	case '5':
@@ -391,11 +438,72 @@ void Build(WorldWrapper& _world, const Blueprint& _blueprint, Int3 _pos, LootTyp
 				PlaceSymbol(_world, { _pos.x + x, _pos.y + y, _pos.z + z }, layer[size_t(z)][size_t(x)], _loot, _rand);
 		}
 	}
-	if (_blueprint.doorX < 0)
+	if (_blueprint.doorX < 0 || !_blueprint.hasDoorTorches)
 		return;
 	// Torches on the outside, to both sides of the door
 	for (const int32_t side : { -1, 1 })
 		_world.SetBlock({ _pos.x + _blueprint.doorX + side, _pos.y + 2, _pos.z - 1 }, BLOCK_TORCH, 4);
+}
+
+// Returns the Y at which the blueprint can be built, if the ground is dry and flat enough
+std::optional<int32_t> FindFloor(WorldWrapper& _world, const Blueprint& _blueprint, Int2 _pos, int32_t _maxSlope) {
+	const Layer& floor = _blueprint.layers[0];
+	std::vector<int32_t> heights;
+	for (int32_t z = 0; z < int32_t(floor.size()); ++z) {
+		for (int32_t x = 0; x < int32_t(floor[0].size()); ++x) {
+			heights.push_back(FindGround(_world, { _pos.x + x, _pos.z + z }));
+			if (heights.back() < 0)
+				return std::nullopt;
+		}
+	}
+	std::sort(heights.begin(), heights.end());
+	if (heights.empty() || heights.back() - heights.front() > _maxSlope)
+		return std::nullopt;
+	return heights[heights.size() / 2];
+}
+
+// Digs a 2x2 hole with a ladder and torches, from _top down to the maximum depth or bedrock
+void DigMineshaft(WorldWrapper& _world, Int3 _top) {
+	constexpr int32_t WIDTH = 2;
+	constexpr int32_t TORCH_INTERVAL = 5;
+	const auto isBedrock = [&](int32_t _y) {
+		for (int32_t x = 0; x < WIDTH; ++x) {
+			for (int32_t z = 0; z < WIDTH; ++z) {
+				if (_world.GetBlockId({ _top.x + x, _y, _top.z + z }) == BLOCK_BEDROCK)
+					return true;
+			}
+		}
+		return false;
+	};
+	int32_t bottom = _top.y;
+	while (bottom > 1 && _top.y - bottom + 1 < MINESHAFT_MAX_DEPTH && !isBedrock(bottom - 1))
+		--bottom;
+
+	// The walls and the floor are lined, because the hole can go through caves, water and lava
+	for (int32_t y = bottom - 1; y <= _top.y; ++y) {
+		for (int32_t x = -1; x <= WIDTH; ++x) {
+			for (int32_t z = -1; z <= WIDTH; ++z) {
+				const Int3 pos{ _top.x + x, y, _top.z + z };
+				const bool isInside = x >= 0 && x < WIDTH && z >= 0 && z < WIDTH;
+				if (isInside && y >= bottom)
+					_world.SetBlock(pos, BLOCK_AIR);
+				else if (_world.GetBlockId(pos) != BLOCK_BEDROCK)
+					_world.SetBlock(pos, BLOCK_COBBLESTONE);
+			}
+		}
+	}
+	for (int32_t y = bottom; y <= _top.y; ++y) {
+		_world.SetBlock({ _top.x, y, _top.z }, BLOCK_LADDER, 3);
+		// On the wall opposite of the ladder
+		if ((y - bottom) % TORCH_INTERVAL == 1 && y < _top.y)
+			_world.SetBlock({ _top.x + 1, y, _top.z + 1 }, BLOCK_TORCH, 4);
+	}
+}
+
+void BuildMineshaft(WorldWrapper& _world, Int3 _pos, Java::Random& _rand) {
+	constexpr int32_t HOLE_OFFSET = 2;
+	Build(_world, PITHEAD, _pos, LootType::Mineshaft, _rand);
+	DigMineshaft(_world, { _pos.x + HOLE_OFFSET, _pos.y, _pos.z + HOLE_OFFSET });
 }
 
 void PlaceGravel(WorldWrapper& _world, Int2 _pos) {
@@ -429,6 +537,24 @@ void PlaceLamp(WorldWrapper& _world, Int2 _pos) {
 	_world.SetBlock({ _pos.x - 1, top, _pos.z }, BLOCK_TORCH, 2);
 	_world.SetBlock({ _pos.x, top, _pos.z + 1 }, BLOCK_TORCH, 3);
 	_world.SetBlock({ _pos.x, top, _pos.z - 1 }, BLOCK_TORCH, 4);
+}
+
+VillagePlot PickVillagePlot(Java::Random& _rand) {
+	struct PlotChance {
+		VillagePlot plot;
+		int32_t chance; // In percent
+	};
+	static constexpr PlotChance CHANCES[] = {
+		{ VillagePlot::Cabin, 33 },      { VillagePlot::Cottage, 29 }, { VillagePlot::Farm, 14 },
+		{ VillagePlot::Blacksmith, 10 }, { VillagePlot::Plaza, 6 },
+	};
+	int32_t roll = _rand.NextInt(100);
+	for (const PlotChance& entry : CHANCES) {
+		if (roll < entry.chance)
+			return entry.plot;
+		roll -= entry.chance;
+	}
+	return VillagePlot::Empty;
 }
 
 int32_t FloorDiv(int32_t _value, int32_t _divisor) {
@@ -514,16 +640,10 @@ bool StructureGenerator::PlanVillage(Village& _village, Java::Random& _rand) {
 			return false;
 	}
 
-	for (size_t i = usable.size() - 1; i > 0; --i)
-		std::swap(usable[i], usable[size_t(_rand.NextInt(int32_t(i) + 1))]);
-
-	// The first VILLAGE_MIN_PLOTS are always there, so every village has one of each
-	constexpr VillagePlot BUILDINGS[] = { VillagePlot::Blacksmith, VillagePlot::Farm,  VillagePlot::Cabin,
-		                                  VillagePlot::Cottage,    VillagePlot::Plaza, VillagePlot::Cabin,
-		                                  VillagePlot::Cottage,    VillagePlot::Farm,  VillagePlot::Cabin,
-		                                  VillagePlot::Cottage,    VillagePlot::Cabin, VillagePlot::Cottage };
-	for (size_t i = 0; i < std::min(usable.size(), std::size(BUILDINGS)); ++i)
-		_village.plots[usable[i]] = BUILDINGS[i];
+	for (const size_t i : usable)
+		_village.plots[i] = PickVillagePlot(_rand);
+	if (_rand.NextInt(100) < VILLAGE_MINESHAFT_CHANCE)
+		_village.plots[usable[size_t(_rand.NextInt(int32_t(usable.size())))]] = VillagePlot::Mineshaft;
 	return true;
 }
 
@@ -560,7 +680,7 @@ void StructureGenerator::PopulateVillage(const Village& _village, Int2 _cpos, Wo
 	constexpr int32_t ROAD_WIDTH = 2;
 	constexpr int32_t ROAD_CLEARANCE = 3;
 	constexpr int32_t BUILDING_Z = 5;
-	const size_t index = size_t((_cpos.z - _village.origin.z) * Village::SIZE + _cpos.x - _village.origin.x);
+	const size_t index = _village.GetPlotIndex(_cpos);
 	const VillagePlot plot = _village.plots[index];
 	if (plot == VillagePlot::None)
 		return;
@@ -588,11 +708,16 @@ void StructureGenerator::PopulateVillage(const Village& _village, Int2 _cpos, Wo
 	case VillagePlot::Cottage:
 		blueprint = &COTTAGE;
 		break;
+	case VillagePlot::Mineshaft:
+		blueprint = &PITHEAD;
+		break;
 	default:
 		break;
 	}
 
-	if (blueprint) {
+	if (plot == VillagePlot::Mineshaft) {
+		BuildMineshaft(_world, { origin.x + buildingX, floorY, origin.z + BUILDING_Z }, random);
+	} else if (blueprint) {
 		Build(_world, *blueprint, { origin.x + buildingX, floorY, origin.z + BUILDING_Z }, loot, random);
 	}
 
@@ -659,19 +784,44 @@ bool StructureGenerator::HasCamp(Int2 _cpos) {
 void StructureGenerator::PopulateCamp(Int2 _cpos, WorldWrapper& _world) {
 	constexpr int32_t OFFSET = 3;
 	const Int2 origin{ _cpos.x * CHUNK_WIDTH + OFFSET, _cpos.z * CHUNK_WIDTH + OFFSET };
-	std::vector<int32_t> heights;
-	for (int32_t z = 0; z < int32_t(CAMP.layers[0].size()); ++z) {
-		for (int32_t x = 0; x < int32_t(CAMP.layers[0][0].size()); ++x) {
-			heights.push_back(FindGround(_world, { origin.x + x, origin.z + z }));
-			if (heights.back() < 0)
-				return;
-		}
-	}
-	std::sort(heights.begin(), heights.end());
-	if (heights.empty() || heights.back() - heights.front() > CAMP_MAX_SLOPE)
+	const std::optional<int32_t> floorY = FindFloor(_world, CAMP, origin, CAMP_MAX_SLOPE);
+	if (!floorY)
 		return;
 	Java::Random random = GetRandom(_cpos, SALT_PLOT);
-	Build(_world, CAMP, { origin.x, heights[heights.size() / 2], origin.z }, LootType::Camp, random);
+	Build(_world, CAMP, { origin.x, *floorY, origin.z }, LootType::Camp, random);
+}
+
+// ---- Mineshafts ----
+
+bool StructureGenerator::HasMineshaft(Int2 _cpos) {
+	return GetRandom(_cpos, SALT_MINESHAFT).NextInt(MINESHAFT_RARITY) == 0 && !FindVillage(_cpos) && !HasCamp(_cpos) &&
+	       !GetFishery(_cpos);
+}
+
+void StructureGenerator::PopulateMineshaft(Int2 _cpos, WorldWrapper& _world) {
+	constexpr int32_t OFFSET = 5;
+	const Int2 origin{ _cpos.x * CHUNK_WIDTH + OFFSET, _cpos.z * CHUNK_WIDTH + OFFSET };
+	const std::optional<int32_t> floorY = FindFloor(_world, PITHEAD, origin, MINESHAFT_MAX_SLOPE);
+	if (!floorY)
+		return;
+	Java::Random random = GetRandom(_cpos, SALT_PLOT);
+	BuildMineshaft(_world, { origin.x, *floorY, origin.z }, random);
+}
+
+// Whether dungeons have to stay away from this block column, because they'd cut through a mineshaft
+bool StructureGenerator::IsNearMineshaft(Int2 _pos, int32_t _margin) {
+	for (const int32_t x : { _pos.x - _margin, _pos.x + _margin }) {
+		for (const int32_t z : { _pos.z - _margin, _pos.z + _margin }) {
+			const Int2 cpos{ x >> 4, z >> 4 };
+			if (const Village* village = FindVillage(cpos)) {
+				if (village->GetPlot(cpos) == VillagePlot::Mineshaft)
+					return true;
+			} else if (HasMineshaft(cpos)) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 // ---- Fisherman's rests ----
@@ -719,7 +869,7 @@ std::optional<Int2> StructureGenerator::FindFisherySite(Int2 _cpos) {
 					return false;
 			}
 		}
-		// The end of the dock, and the boat next to it, have to be in the water
+		// The end of the dock, and the space next to it, have to be in the water
 		for (int32_t x = 2; x <= HUT_WIDTH; ++x) {
 			for (int32_t z = HUT_DEPTH + 3; z < HUT_DEPTH + DOCK_LENGTH; ++z) {
 				if (!isWet(getHeight(_hut.x + x, _hut.z + z)))
@@ -739,12 +889,22 @@ std::optional<Int2> StructureGenerator::FindFisherySite(Int2 _cpos) {
 }
 
 std::optional<Int2> StructureGenerator::GetFishery(Int2 _cpos) {
-	if (GetRandom(_cpos, SALT_FISHERY).NextInt(FISHERY_RARITY) != 0)
+	const Int2 region{ FloorDiv(_cpos.x, FISHERY_REGION_SIZE), FloorDiv(_cpos.z, FISHERY_REGION_SIZE) };
+	const auto [it, isNew] = fisheries.try_emplace(region);
+	std::optional<Fishery>& fishery = it->second;
+	if (isNew) {
+		Java::Random random = GetRandom(region, SALT_FISHERY);
+		constexpr int32_t RANGE = FISHERY_REGION_SIZE - FISHERY_REGION_MARGIN;
+		for (int32_t attempt = 0; attempt < FISHERY_ATTEMPTS && !fishery; ++attempt) {
+			const int32_t x = region.x * FISHERY_REGION_SIZE + random.NextInt(RANGE);
+			const int32_t z = region.z * FISHERY_REGION_SIZE + random.NextInt(RANGE);
+			if (const std::optional<Int2> hut = FindFisherySite({ x, z }))
+				fishery = Fishery{ { x, z }, *hut };
+		}
+	}
+	if (!fishery || fishery->cpos.x != _cpos.x || fishery->cpos.z != _cpos.z)
 		return std::nullopt;
-	const auto it = fisherySites.find(_cpos);
-	if (it != fisherySites.end())
-		return it->second;
-	return fisherySites.emplace(_cpos, FindFisherySite(_cpos)).first->second;
+	return fishery->hut;
 }
 
 void StructureGenerator::PopulateFishery(Int2 _cpos, Int2 _hut, WorldWrapper& _world) {
@@ -775,15 +935,6 @@ void StructureGenerator::PopulateFishery(Int2 _cpos, Int2 _hut, WorldWrapper& _w
 	// To both sides of the door
 	for (const int32_t side : { -1, 1 })
 		_world.SetBlock({ dockX + side, DECK_Y + 2, dockZ }, BLOCK_TORCH, 3);
-
-	// The boat floats next to the dock
-	Tag position(TAG_LIST, TAG_DOUBLE, "Pos");
-	for (const double coordinate : { dockX + 3.25, DECK_Y + 0.3, dockZ + 5.0 })
-		position.GetList().entries.push_back(Tag(coordinate));
-	Tag boat(TAG_COMPOUND);
-	boat.Set("id", Tag(std::string("Boat")));
-	boat.Set("Pos", position);
-	_world.createdEntities.push_back(std::move(boat));
 }
 
 void StructureGenerator::Populate(Int2 _cpos, WorldWrapper& _world) {
@@ -793,13 +944,16 @@ void StructureGenerator::Populate(Int2 _cpos, WorldWrapper& _world) {
 		PopulateFishery(_cpos, *hut, _world);
 	else if (HasCamp(_cpos))
 		PopulateCamp(_cpos, _world);
+	else if (HasMineshaft(_cpos))
+		PopulateMineshaft(_cpos, _world);
 }
 
 bool StructureGenerator::IsReserved(Int2 _pos, int32_t _margin) {
 	for (const int32_t x : { _pos.x - _margin, _pos.x + _margin }) {
 		for (const int32_t z : { _pos.z - _margin, _pos.z + _margin }) {
 			const Int2 cpos{ x >> 4, z >> 4 };
-			if (FindVillage(cpos) || HasCamp(cpos) || GetFishery(cpos) || GetFishery({ cpos.x, cpos.z - 1 }))
+			if (FindVillage(cpos) || HasCamp(cpos) || HasMineshaft(cpos) || GetFishery(cpos) ||
+			    GetFishery({ cpos.x, cpos.z - 1 }))
 				return true;
 		}
 	}

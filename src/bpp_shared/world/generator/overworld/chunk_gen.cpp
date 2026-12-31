@@ -39,7 +39,7 @@ OverworldGenerator::OverworldGenerator(int64_t _pSeed) : Generator(_pSeed) {
 	biomeGen = BiomeGenerator(seed);
 }
 
-// Generate Infdev pyramids, camps, fishing huts and villages, in addition to everything else
+// Generate Infdev pyramids, camps, fishing huts, mineshafts and villages, in addition to everything else
 void OverworldGenerator::EnableStructures() {
 	structures = std::make_unique<StructureGenerator>(seed, [this](Int2 _cpos) { return SampleSurfaceHeights(_cpos); });
 }
@@ -519,7 +519,8 @@ bool OverworldGenerator::PopulateChunk(Chunk& _chunk, WorldWrapper& _world) {
 		coord.x = blockX + rand.NextInt(CHUNK_WIDTH) + 8;
 		coord.y = rand.NextInt(CHUNK_HEIGHT);
 		coord.z = blockZ + rand.NextInt(CHUNK_WIDTH) + 8;
-		FeatureGenerator::GenerateDungeon(_world, rand, coord);
+		if (!structures || !structures->IsNearMineshaft({ coord.x, coord.z }, 5))
+			FeatureGenerator::GenerateDungeon(_world, rand, coord);
 	}
 
 	// Clay
